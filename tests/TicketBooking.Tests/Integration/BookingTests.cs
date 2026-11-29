@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Azure.Core;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
@@ -6,16 +7,56 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using TicketBooking.Api.Data;
+using TicketBooking.Api.Features.Events;
+using TicketBooking.Api.Features.Users;
 
 namespace TicketBooking.Tests.Integration
 {
-    public class Bookingtests : IClassFixture<TestWebApplicationFactory>
+    public class BookingTests : IClassFixture<TestWebApplicationFactory>
     {
         private readonly TestWebApplicationFactory _factory;
-        public Bookingtests(TestWebApplicationFactory factory)
+        public BookingTests(TestWebApplicationFactory factory)
         {
             _factory = factory;
         }
+
+        private async Task<int> CreateUserAsync()
+        {
+            using var scope = _factory.Services.CreateScope();
+
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var user = new User
+            {
+                Name = "Test User",
+                Email = $"test={Guid.NewGuid()}@example.com"
+            };
+
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+
+            return user.Id;
+        }
+
+        private async Task<int> CreateEventAsync(int availableTickets)
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var @event = new Event
+            {
+                Name = "Test Event",
+                AvailableTickets = availableTickets,
+                TotalTickets = availableTickets,
+                StartsAtUtc = DateTime.UtcNow.AddDays(1)
+            };
+
+            db.Events.Add(@event);
+            await db.SaveChangesAsync();
+
+            return @event.Id;
+        }
+
 
         [Fact]
         public async Task Database_ShouldConnectToTestDatabase()
@@ -42,11 +83,18 @@ namespace TicketBooking.Tests.Integration
         {
             // Arrange
             using var client = _factory.CreateClient();
+            using var scope = _factory.Services.CreateScope();
+
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            // Preparing the test data: creating an event and using a non-existent user ID
+            var userId = int.MaxValue; // Assuming this ID does not exist in the test database
+            var eventId = await CreateEventAsync(availableTickets: 10);
 
             var request = new
             {
-                UserId = int.MaxValue,
-                EventId = 1
+                UserId = userId,
+                EventId = eventId
             };
 
             // Act
@@ -58,6 +106,128 @@ namespace TicketBooking.Tests.Integration
             var message = await response.Content.ReadAsStringAsync();
 
             Assert.Contains("User not found", message);
+
+            // Assert database state: check if the booking was not created
+            var bookingExists = await db.Bookings.AnyAsync(b => b.UserId == userId && b.EventId == eventId);
+            Assert.False(bookingExists, "Booking should not exist for a non-existent user.");
+        }
+
+        [Fact]
+        public async Task CreateBooking_WhenEventDoesNotExist_ReturnsNotFound()
+        {
+            // Arrange
+            using var client = _factory.CreateClient();
+            using var scope = _factory.Services.CreateScope();
+
+            using var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            // Preparing the test data: creating a user and using a non-existent event ID
+            var userId = await CreateUserAsync();
+            const int nonExistentEventId = int.MaxValue; // Assuming this ID does not exist in the test database
+
+            // Creating the request payload
+            var request = new
+            {
+                UserId = userId,
+                EventId = nonExistentEventId
+            };
+
+            // Act
+            var response = await client.PostAsJsonAsync("/api/bookings", request);
+
+            var message = await response.Content.ReadAsStringAsync();
+
+            // Debugging output for better visibility in case of test failures
+            Assert.True(
+                response.StatusCode == HttpStatusCode.NotFound,
+                $"Expected 404, received {(int)response.StatusCode}. Body: {message}");
+
+            // Assert
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+            Assert.Contains("Event not found", message);
+
+            // Assert database state: check if the booking was not created
+            var bookingExists = await db.Bookings.AnyAsync(b => b.UserId == userId && b.EventId == nonExistentEventId);
+            Assert.False(bookingExists, "Booking should not exist for a non-existent event.");
+        }
+
+        [Fact]
+        public async Task CreateBooking_WhenTicketsAvailable_ReturnsCreated()
+        {
+            // Arrange
+            using var client = _factory.CreateClient();
+
+            // Preparing the test data: creating a user and an event with available tickets
+            var userId = await CreateUserAsync();
+            var eventId = await CreateEventAsync(availableTickets: 10);
+
+            var request = new
+            {
+                UserId = userId,
+                EventId = eventId
+            };
+
+            // Act
+            var response = await client.PostAsJsonAsync("/api/bookings", request);
+
+            // Assert
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+            // Assert database state: check if the booking was created and the available tickets were decremented
+            using var scope = _factory.Services.CreateScope();
+
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            // Booking should exist
+            var booking = await db.Bookings.SingleAsync(b => b.UserId == userId && b.EventId == eventId);
+
+            Assert.Equal("Confirmed", booking.Status);
+
+            // Available tickets should be decremented
+            var @event = await db.Events.FindAsync(eventId);
+
+            Assert.NotNull(@event);
+            Assert.Equal(9, @event.AvailableTickets);
+        }
+
+        [Fact]
+        public async Task CreateBooking_WhenEventTicketIsNotAvailable_ReturnsConflict()
+        {
+            // Arrange
+            using var client = _factory.CreateClient();
+
+            // Preparing the test data: creating a user and an event with 0 available tickets
+            var userId = await CreateUserAsync();
+            var eventId = await CreateEventAsync(availableTickets: 0);
+
+            var request = new
+            {
+                UserId = userId,
+                EventId = eventId
+            };
+
+            // Act
+            var response = await client.PostAsJsonAsync("/api/bookings", request);
+
+            // Assert
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+            // Assert database state: check if the booking was created and the available tickets were decremented
+            using var scope = _factory.Services.CreateScope();
+
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            // Available tickets should be zero, so booking should not be created
+            var @event = await db.Events.FindAsync(eventId);
+
+            Assert.NotNull(@event);
+            Assert.Equal(0, @event.AvailableTickets);
+
+            // Booking should not exist
+            var bookingExists = await db.Bookings.AnyAsync(b => b.EventId == eventId && b.UserId == userId);
+
+            Assert.False(bookingExists, "Booking should not be created when tickets are not available.");
         }
 
     }
