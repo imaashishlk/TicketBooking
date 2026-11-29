@@ -37,7 +37,6 @@ public class BookingsController(AppDbContext db) : ControllerBase
         // Begin transaction (explicitly) to ensure that the booking creation and ticket availability update are atomic.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-
         var rowsAffected = await db.Events
                         .Where(e => e.Id == request.EventId && e.AvailableTickets > 0)
                         .ExecuteUpdateAsync(e => e.SetProperty(ev => ev.AvailableTickets,
