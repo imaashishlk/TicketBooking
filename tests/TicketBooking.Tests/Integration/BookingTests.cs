@@ -1,4 +1,6 @@
 ﻿using Azure.Core;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System;
@@ -9,6 +11,7 @@ using System.Text;
 using TicketBooking.Api.Data;
 using TicketBooking.Api.Features.Events;
 using TicketBooking.Api.Features.Users;
+using TicketBooking.Tests.Infrastructure;
 
 namespace TicketBooking.Tests.Integration
 {
@@ -228,6 +231,64 @@ namespace TicketBooking.Tests.Integration
             var bookingExists = await db.Bookings.AnyAsync(b => b.EventId == eventId && b.UserId == userId);
 
             Assert.False(bookingExists, "Booking should not be created when tickets are not available.");
+        }
+
+        [Fact]
+        public async Task CreateBooking_WhenSavingFails_RollsBackTransaction()
+        {
+            // Arrange
+            var userId = await CreateUserAsync();
+            var eventId = await CreateEventAsync(availableTickets: 10);
+
+            var interceptor = new BookingFailureInterceptor();
+
+            // Create a custom WebApplicationFactory that injects the interceptor into the DbContext
+            // This allows us to simulate a failure during the SaveChangesAsync call
+            using var failureFactory = _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureTestServices(services =>
+                {
+                    services.ConfigureDbContext<AppDbContext>(options =>
+                    {
+                        options.AddInterceptors(interceptor);
+                    }
+                    );
+                });
+            });
+
+            using var client = failureFactory.CreateClient(
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("http://localhost")
+                });
+
+            var request = new
+            {
+                UserId = userId,
+                EventId = eventId
+            };
+
+            // Act
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => client.PostAsJsonAsync("/api/bookings", request));
+
+            // Assert failure
+            Assert.Equal("Simulated booking failure.", exception.Message);
+            Assert.True(interceptor.WasTriggered, "Interceptor should have been triggered during SaveChangesAsync.");
+
+            // Assert database state: check if the booking was not created and the available tickets were not decremented
+            using var scope = _factory.Services.CreateScope();
+
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var @event = await db.Events.FindAsync(eventId);
+
+            Assert.NotNull(@event);
+            Assert.Equal(10, @event.AvailableTickets);
+
+            var bookingExists = await db.Bookings.AnyAsync(b => b.EventId == eventId && b.UserId == userId);
+
+            Assert.False(bookingExists, "Booking should not be created when SaveChangesAsync fails.");
         }
 
     }
