@@ -291,5 +291,61 @@ namespace TicketBooking.Tests.Integration
             Assert.False(bookingExists, "Booking should not be created when SaveChangesAsync fails.");
         }
 
+        [Fact]
+        public async Task CreateBooking_WhenConcurrentRequestsExceedTickets_PreventsOverselling()
+        {
+            // Arrange
+            using var client = _factory.CreateClient();
+
+            const int availableTickets = 10;
+            const int totalRequests = 100;
+
+            var eventId = await CreateEventAsync(availableTickets: availableTickets);
+
+            var userIds = new List<int>();
+
+            for (int i = 0; i < totalRequests; i++)
+            {
+                userIds.Add(await CreateUserAsync());
+            }
+
+            // Act
+            // Send concurrent booking requests, ensuring that the number of requests exceeds the available tickets
+            // This simulates a high-concurrency scenario where multiple users are trying to book tickets at the same time
+            var tasks = userIds.Select(userId =>
+                client.PostAsJsonAsync("/api/bookings", new
+                {
+                    UserId = userId,
+                    EventId = eventId
+                })).ToArray();
+
+            // Wait for all requests to complete
+            // This will allow us to analyze the responses and ensure that the system correctly handles concurrent requests without overselling tickets
+            var responses = await Task.WhenAll(tasks);
+
+            // Dispose of the responses to free up resources
+            foreach (var r in responses) r.Dispose();
+
+            // Assert HTTP responses
+            var successffulBookings = responses.Count(r => r.StatusCode == HttpStatusCode.Created);
+            var rejectedResponses = responses.Count(r => r.StatusCode == HttpStatusCode.Conflict);
+
+            Assert.Equal(availableTickets, successffulBookings);
+            Assert.Equal(totalRequests - availableTickets, rejectedResponses);
+
+            // Assert database state: check if the total bookings do not exceed available tickets
+            using var scope = _factory.Services.CreateScope();
+
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var @event = await db.Events.FindAsync(eventId);
+
+            Assert.NotNull(@event);
+            Assert.Equal(0, @event.AvailableTickets);
+
+            var totalBookings = await db.Bookings.CountAsync(b => b.EventId == eventId);
+            Assert.Equal(availableTickets, totalBookings);
+        }
+
     }
 }
