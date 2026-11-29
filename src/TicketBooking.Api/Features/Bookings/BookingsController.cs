@@ -7,7 +7,7 @@ namespace TicketBooking.Api.Features.Bookings;
 
 [ApiController]
 [Route("api/[controller]")]
-public class BookingsController(AppDbContext db) : ControllerBase
+public class BookingsController(AppDbContext db, IBookingService bookingService) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> GetAll()
@@ -27,37 +27,15 @@ public class BookingsController(AppDbContext db) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(CreateBookingRequest request, CancellationToken cancellationToken)
     {
-        var userExists = await db.Users.AnyAsync(u => u.Id == request.UserId, cancellationToken);
-        if (!userExists) return NotFound("User not found");
+        var result = await bookingService.CreateBookingAsync(request, cancellationToken);
 
-        // event is reserved keyword, so using @event to avoid naming conflict
-        var @event = await db.Events.AnyAsync(e => e.Id == request.EventId, cancellationToken);
-        if (!@event) return NotFound("Event not found");
-
-        // Begin transaction (explicitly) to ensure that the booking creation and ticket availability update are atomic.
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-
-        var rowsAffected = await db.Events
-                        .Where(e => e.Id == request.EventId && e.AvailableTickets > 0)
-                        .ExecuteUpdateAsync(e => e.SetProperty(ev => ev.AvailableTickets,
-                            ev => ev.AvailableTickets - 1), cancellationToken);
-
-        if (rowsAffected == 0) return Conflict("No tickets available for this event");
-
-        var booking = new Booking
+        return result.Outcome switch
         {
-            UserId = request.UserId,
-            EventId = request.EventId,
-            Status = "Confirmed",
-            CreatedAtUtc = DateTime.UtcNow
+            BookingOutcome.Success => CreatedAtAction(nameof(GetById), new { id = result.Booking!.Id }, result.Booking),
+            BookingOutcome.UserNotFound => NotFound("User not found"),
+            BookingOutcome.EventNotFound => NotFound("Event not found"),
+            BookingOutcome.SoldOut => Conflict("No tickets available for this event"),
+            _ => throw new InvalidOperationException($"Unexpected booking outcome: {result.Outcome}")
         };
-
-        db.Bookings.Add(booking);
-
-        await db.SaveChangesAsync(cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
-
-        return CreatedAtAction(nameof(GetById), new { id = booking.Id }, booking);
     }
 }
