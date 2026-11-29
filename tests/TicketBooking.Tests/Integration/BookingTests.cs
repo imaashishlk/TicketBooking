@@ -15,7 +15,7 @@ using TicketBooking.Tests.Infrastructure;
 
 namespace TicketBooking.Tests.Integration
 {
-    public class BookingTests : IClassFixture<TestWebApplicationFactory>
+    public class BookingTests : IClassFixture<TestWebApplicationFactory>, IAsyncLifetime
     {
         private readonly TestWebApplicationFactory _factory;
         public BookingTests(TestWebApplicationFactory factory)
@@ -312,6 +312,7 @@ namespace TicketBooking.Tests.Integration
             // Act
             // Send concurrent booking requests, ensuring that the number of requests exceeds the available tickets
             // This simulates a high-concurrency scenario where multiple users are trying to book tickets at the same time
+            // ToArray() is used to force immediate execution of the Select LINQ query, creating an array of tasks
             var tasks = userIds.Select(userId =>
                 client.PostAsJsonAsync("/api/bookings", new
                 {
@@ -345,6 +346,35 @@ namespace TicketBooking.Tests.Integration
 
             var totalBookings = await db.Bookings.CountAsync(b => b.EventId == eventId);
             Assert.Equal(availableTickets, totalBookings);
+        }
+
+        // IAsyncLifetime implementation to reset the database before and after each test
+        public async Task InitializeAsync()
+        {
+            await ResetDatabaseAsync();
+        }
+        public async Task DisposeAsync()
+        {
+            await ResetDatabaseAsync();
+        }
+
+        // Helper method to reset the database before and after each test
+        private async Task ResetDatabaseAsync()
+        {
+            using var scope = _factory.Services.CreateScope();
+
+            var db = scope.ServiceProvider
+                .GetRequiredService<AppDbContext>();
+
+            if (db.Database.GetDbConnection().Database != "TicketBooking_Test")
+            {
+                throw new InvalidOperationException(
+                    "Database cleanup is only allowed on the test database.");
+            }
+
+            await db.Bookings.ExecuteDeleteAsync();
+            await db.Events.ExecuteDeleteAsync();
+            await db.Users.ExecuteDeleteAsync();
         }
 
     }
