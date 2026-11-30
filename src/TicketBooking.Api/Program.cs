@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using TicketBooking.Api.Data;
+using TicketBooking.Api.Features.Bookings;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,6 +15,8 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         builder.Configuration.GetConnectionString("DefaultConnection")
     )
 );
+
+builder.Services.AddScoped<IBookingService, BookingService>();
 
 var app = builder.Build();
 
