@@ -1,8 +1,9 @@
-@TicketBooking.Api_HostAddress = http://localhost:5267
+@TicketBooking.Api_HostAddress = https://localhost:7130
 
 ### Create Event
 POST {{TicketBooking.Api_HostAddress}}/api/events
 Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyNDkiLCJqdGkiOiJmNjA0ZmMxZi03NjNjLTRiODgtOGYyMS0yMzQzNTZhOGQxYTAiLCJyb2xlIjoiQ3VzdG9tZXIiLCJleHAiOjE3OTYyOTYyNjMsImlzcyI6IlRpY2tldEJvb2tpbmciLCJhdWQiOiJUaWNrZXRCb29raW5nQXBpIn0.AAahwz0Dj-ah7kQjqiWC2wPQ7cT8YfznKZOEA6OWock
 
 {
   "name": "Music Concert",
@@ -11,12 +12,22 @@ Content-Type: application/json
 }
 
 ### Create User
-POST {{TicketBooking.Api_HostAddress}}/api/users
+POST {{TicketBooking.Api_HostAddress}}/api/auth/register
 Content-Type: application/json
 
 {
-  "name": "Test User",
-  "email": "user@example.com"
+    "name": "User with Customer",
+    "email": "jwt-customer@example.com",
+    "password": "LearningPassword123!"
+}
+
+### Login User
+POST {{TicketBooking.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+    "email": "jwt-customer@example.com",
+    "password": "LearningPassword123!"
 }
 
 ### Get All Events
@@ -31,10 +42,10 @@ GET {{TicketBooking.Api_HostAddress}}/api/users
 ### Create Booking
 POST {{TicketBooking.Api_HostAddress}}/api/bookings
 Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyNDkiLCJqdGkiOiJmNjA0ZmMxZi03NjNjLTRiODgtOGYyMS0yMzQzNTZhOGQxYTAiLCJyb2xlIjoiQ3VzdG9tZXIiLCJleHAiOjE3OTYyOTYyNjMsImlzcyI6IlRpY2tldEJvb2tpbmciLCJhdWQiOiJUaWNrZXRCb29raW5nQXBpIn0.AAahwz0Dj-ah7kQjqiWC2wPQ7cT8YfznKZOEA6OWock
 
 {
-    "userId": 1,
-    "eventId": 1
+    "eventId": 14
 }
 
 ###
@@ -47,3 +58,10 @@ Content-Type: application/json
   "startsAtUtc": "2027-06-15T18:00:00Z",
   "totalTickets": 10
 }
+
+###
+### TEST
+GET {{TicketBooking.Api_HostAddress}}/api/auth/test
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1bmlxdWVfbmFtZSI6ImFhc2hpc2giLCJzdWIiOiJhYXNoaXNoIiwianRpIjoiNThmZmI0YTUiLCJhdWQiOlsiaHR0cDovL2xvY2FsaG9zdDo1MjY3IiwiaHR0cHM6Ly9sb2NhbGhvc3Q6NzEzMCJdLCJuYmYiOjE3OTYwNzI1NjcsImV4cCI6MTgwMzg0ODU2NywiaWF0IjoxNzk2MDcyNTY4LCJpc3MiOiJkb3RuZXQtdXNlci1qd3RzIn0.WD_-8j5-XhuqUXhQONyyQwLn8AqP405-pAmPcxqbpho
+
+###
