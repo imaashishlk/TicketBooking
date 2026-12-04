@@ -1,5 +1,6 @@
 ﻿using Azure.Core;
 using Microsoft.EntityFrameworkCore;
+using System.Threading.Tasks.Sources;
 using TicketBooking.Api.Data;
 using TicketBooking.Api.Features.Bookings.Contracts;
 
@@ -7,9 +8,9 @@ namespace TicketBooking.Api.Features.Bookings
 {
     public class BookingService(AppDbContext db) : IBookingService
     {
-        public async Task<BookingResult> CreateBookingAsync(CreateBookingRequest request, CancellationToken cancellationToken)
+        public async Task<BookingResult> CreateBookingAsync(int userId, CreateBookingRequest request, CancellationToken cancellationToken)
         {
-            var userExists = await db.Users.AnyAsync(u => u.Id == request.UserId, cancellationToken);
+            var userExists = await db.Users.AnyAsync(u => u.Id == userId, cancellationToken);
             if (!userExists) return new BookingResult(BookingOutcome.UserNotFound);
 
             // event is reserved keyword, so using @event to avoid naming conflict
@@ -28,7 +29,7 @@ namespace TicketBooking.Api.Features.Bookings
 
             var booking = new Booking
             {
-                UserId = request.UserId,
+                UserId = userId,
                 EventId = request.EventId,
                 Status = "Confirmed",
                 CreatedAtUtc = DateTime.UtcNow

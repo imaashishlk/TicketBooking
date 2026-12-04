@@ -4,6 +4,6 @@ namespace TicketBooking.Api.Features.Bookings
 {
     public interface IBookingService
     {
-        Task<BookingResult> CreateBookingAsync(CreateBookingRequest request, CancellationToken cancellationToken);
+        Task<BookingResult> CreateBookingAsync(int userId, CreateBookingRequest request, CancellationToken cancellationToken);
     }
 }

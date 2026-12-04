@@ -1,6 +1,8 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TicketBooking.Api.Data;
+using TicketBooking.Api.Features.Auth;
 using TicketBooking.Api.Features.Events.Contracts;
 
 namespace TicketBooking.Api.Features.Events;
@@ -9,6 +11,7 @@ namespace TicketBooking.Api.Features.Events;
 [Route("api/[controller]")]
 public class EventsController(AppDbContext db) : ControllerBase
 {
+    [AllowAnonymous]
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
@@ -17,6 +20,7 @@ public class EventsController(AppDbContext db) : ControllerBase
         return Ok(events);
     }
 
+    [AllowAnonymous]
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetById(int id)
     {
@@ -25,6 +29,7 @@ public class EventsController(AppDbContext db) : ControllerBase
         return item is null ? NotFound() : Ok(item);
     }
 
+    [Authorize(Roles = AppRoles.Admin)]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateEventRequest request)
     {
